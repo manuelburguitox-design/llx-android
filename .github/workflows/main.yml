@@ -50,11 +50,14 @@ jobs:
           sed -i 's/TlsProvider::NativeTls/TlsProvider::Rustls/' packages/providers/kit/src/http.rs
           sed -i 's/RootCerts::PlatformVerifier/RootCerts::WebPki/' packages/providers/kit/src/http.rs
 
-          # Descargar dependencias sin compilar
-          cargo fetch --target aarch64-linux-android
+          # Paso 1: compilar para extraer dependencias al cargo registry (fallará en rquickjs-sys por falta de bindings, pero eso está bien)
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          cargo build --release --target aarch64-linux-android 2>&1 | tail -3 || true
 
-          # Generar bindings de rquickjs para Android en el cargo registry
-          RQS_DIR=$(find /home/runner/.cargo/registry/src -maxdepth 1 -name 'rquickjs-sys-0.15.0' -type d | head -1)
+          # Paso 2: encontrar rquickjs-sys en el cargo registry y generar bindings para Android
+          RQS_DIR=$(find /home/runner/.cargo/registry/src -name 'rquickjs-sys-0.15.0' -type d | head -1)
           echo "rquickjs-sys dir: $RQS_DIR"
           cd "$RQS_DIR"
           mkdir -p src/bindings
@@ -74,14 +77,11 @@ jobs:
             --use-core \
             -o src/bindings/aarch64-linux-android.rs 2>&1 | tail -5 || true
           echo "=== bindings generados ==="
-          head -5 src/bindings/aarch64-linux-android.rs
+          head -3 src/bindings/aarch64-linux-android.rs
           wc -l src/bindings/aarch64-linux-android.rs
 
-          # Volver a llx-src y compilar (sin feature bindgen, usa los bindings del registry)
+          # Paso 3: volver a llx y compilar final (ya tiene los bindings)
           cd "$LLX_DIR"
-          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
-          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
-          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
           cargo build --release --target aarch64-linux-android
 
           cp target/aarch64-linux-android/release/llx ../llx
