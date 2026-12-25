@@ -1,14 +1,59 @@
-name: main
+name: Build llx for Android arm64
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  build-llx:
+    name: Build llx (aarch64-linux-android)
     runs-on: ubuntu-latest
     steps:
-      - run: echo "hello from main workflow"
+      - name: Install Rust + Android target
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1 --profile minimal
+          . "$HOME/.cargo/env"
+          rustup default 1.97.1
+          rustup target add aarch64-linux-android
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_HOME=$HOME/.rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$HOME/.cargo" >> "$GITHUB_ENV"
+
+      - name: Locate NDK
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ ! -d "$SDK/ndk" ] || [ -z "$(ls -A "$SDK/ndk" 2>/dev/null)" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null
+          fi
+          NDK_DIR="$SDK/ndk/$(ls "$SDK/ndk" | sort -V | tail -n1)"
+          echo "NDK_DIR=$NDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Clone llx
+        run: git clone --depth 1 --branch v0.15.0 https://github.com/localixai/localix-cli.git llx-src
+
+      - name: Build llx Android arm64
+        run: |
+          set -euo pipefail
+          cd llx-src
+          rm -f rust-toolchain.toml
+          printf '\n[patch.crates-io]\nopenssl-sys = { features = ["vendored"] }\n' >> Cargo.toml
+          NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android24-clang"
+          cargo +1.97.1 build --release --locked --target aarch64-linux-android
+          cp target/aarch64-linux-android/release/llx ../llx
+          file ../llx
+          ls -lh ../llx
+
+      - name: Upload llx binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: llx-android-arm64
+          path: llx
+          if-no-files-found: error
