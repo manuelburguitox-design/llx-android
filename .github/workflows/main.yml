@@ -13,25 +13,28 @@ jobs:
     name: Build llx (aarch64-linux-android)
     runs-on: ubuntu-latest
     steps:
-      - name: Build llx Android arm64
+      - name: Build llx Android arm64 (single shell)
         run: |
           set -euo pipefail
 
-          # Instalar Rust 1.97.1 + Android target (mismo shell)
+          # Rust 1.97.1 + target Android
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1 --profile minimal
           . "$HOME/.cargo/env"
           rustup default 1.97.1
           rustup target add aarch64-linux-android
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-          # Instalar zig (mismo shell)
-          ZIG_VERSION=0.14.0
-          curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-linux-x86_64-${ZIG_VERSION}.tar.xz"
-          tar -xJf /tmp/zig.tar.xz -C /tmp
-          export PATH="/tmp/zig-linux-x86_64-${ZIG_VERSION}:$PATH"
-          zig version
+          # NDK Android
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ ! -d "$SDK/ndk" ] || [ -z "$(ls -A "$SDK/ndk" 2>/dev/null)" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null
+          fi
+          NDK_DIR="$SDK/ndk/$(ls "$SDK/ndk" | sort -V | tail -n1)"
+          echo "Using NDK: $NDK_DIR"
+          export ANDROID_NDK_HOME="$NDK_DIR"
 
-          cargo install cargo-zigbuild --locked
+          # cargo-ndk
+          cargo install cargo-ndk --locked
 
           # Clonar llx v0.15.0
           rm -rf llx-src
@@ -39,11 +42,29 @@ jobs:
           cd llx-src
           rm -f rust-toolchain.toml
 
-          # Compilar para Android ARM64 con cargo-zigbuild
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$(which zig) cc -target aarch64-linux-android24"
-          cargo zigbuild --release --locked --target aarch64-linux-android
+          # Parches: ureq native-tls -> rustls (OpenSSL no compila para Android)
+          # root Cargo.toml: feature de ureq
+          sed -i 's/"native-tls-no-default"/"rustls"/' Cargo.toml
+          # kit http.rs: proveedor TLS y certificados
+          sed -i 's/TlsProvider::NativeTls/TlsProvider::Rustls/' packages/providers/kit/src/http.rs
+          sed -i 's/RootCerts::PlatformVerifier/RootCerts::WebPki/' packages/providers/kit/src/http.rs
+          echo "=== parches aplicados ==="
+          grep -n 'ureq = ' Cargo.toml
+          grep -n 'TlsProvider\|RootCerts' packages/providers/kit/src/http.rs
 
-          cp target/aarch64-linux-android/release/llx ../llx
+          # Compiladores Android
+          NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+
+          # Compilar (sin --locked: el parche cambia Cargo.toml)
+          cargo ndk --platform 24 -t arm64-v8a build --release
+
+          BIN="target/aarch64-linux-android/release/llx"
+          test -f "$BIN"
+          cp "$BIN" ../llx
+          "$NDK_BIN/llvm-strip" ../llx || true
           file ../llx
           readelf -d ../llx | grep -E 'NEEDED|RUNPATH' || true
           ls -lh ../llx
