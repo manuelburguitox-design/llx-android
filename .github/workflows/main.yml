@@ -13,11 +13,11 @@ jobs:
     name: Build llx (aarch64-linux-android)
     runs-on: ubuntu-latest
     steps:
-      - name: Build llx Android arm64 (single shell)
+      - name: Build llx Android arm64
         run: |
           set -euo pipefail
 
-          # Rust 1.97.1 + target Android
+          # Rust 1.97.1 + target Android (mismo shell)
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1 --profile minimal
           . "$HOME/.cargo/env"
           rustup default 1.97.1
@@ -30,11 +30,13 @@ jobs:
             yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null
           fi
           NDK_DIR="$SDK/ndk/$(ls "$SDK/ndk" | sort -V | tail -n1)"
-          echo "Using NDK: $NDK_DIR"
-          export ANDROID_NDK_HOME="$NDK_DIR"
+          NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          NDK_SYSROOT="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
 
-          # cargo-ndk
-          cargo install cargo-ndk --locked
+          # libclang-dev + bindgen CLI
+          sudo apt-get update -y >/dev/null 2>&1 || true
+          sudo apt-get install -y libclang-dev >/dev/null 2>&1 || true
+          cargo install bindgen-cli --locked >/dev/null 2>&1 || true
 
           # Clonar llx v0.15.0
           rm -rf llx-src
@@ -42,35 +44,37 @@ jobs:
           cd llx-src
           rm -f rust-toolchain.toml
 
-          # Parches: ureq native-tls -> rustls (OpenSSL no compila para Android)
-          # root Cargo.toml: feature de ureq
+          # Parche 1: ureq native-tls -> rustls (OpenSSL no compila para Android)
           sed -i 's/"native-tls-no-default"/"rustls"/' Cargo.toml
-          # kit http.rs: proveedor TLS y certificados
           sed -i 's/TlsProvider::NativeTls/TlsProvider::Rustls/' packages/providers/kit/src/http.rs
           sed -i 's/RootCerts::PlatformVerifier/RootCerts::WebPki/' packages/providers/kit/src/http.rs
-          # rquickjs-sys no trae bindings para Android: activar bindgen (genera en build time)
-          sed -i 's/rquickjs = { version = "0.15", default-features = false, features = \["std"\] }/rquickjs = { version = "0.15", default-features = false, features = ["std", "bindgen"] }/' Cargo.toml
-          echo "=== parches aplicados ==="
-          grep -n 'ureq = ' Cargo.toml
-          grep -n 'rquickjs = ' Cargo.toml
-          grep -n 'TlsProvider\|RootCerts' packages/providers/kit/src/http.rs
 
-          # libclang para bindgen (bindings de rquickjs-sys en Android)
-          sudo apt-get update -y >/dev/null 2>&1 || true
-          sudo apt-get install -y libclang-dev >/dev/null 2>&1 || true
+          # Generar bindings de rquickjs para Android arm64 (bindgen CLI con clang del NDK)
+          RQS="target/aarch64-linux-android/release/deps"
+          mkdir -p src/bindings
+          "$NDK_BIN/clang" -target aarch64-linux-android24 \
+            --sysroot="$NDK_SYSROOT" \
+            -E -x c -Iquickjs -Iquickjs/libc -Ilibc -D_GNU_SOURCE -DNDEBUG \
+            quickjs.bind.h > /tmp/quickjs_bindings.i 2>/dev/null || true
+          bindgen /tmp/quickjs_bindings.i \
+            --clang-args="-target aarch64-linux-android24 --sysroot=$NDK_SYSROOT -x c -Iquickjs -Iquickjs/libc -Ilibc -D_GNU_SOURCE -DNDEBUG" \
+            --allowlist-type 'JS.*' \
+            --allowlist-function 'js.*|JS.*|__JS.*' \
+            --allowlist-var 'JS.*' \
+            --opaque-type 'FILE' \
+            --blocklist-type 'FILE' \
+            --blocklist-function 'JS_DumpMemoryUsage' \
+            --size_t-is-usize false \
+            --use-core \
+            -o src/bindings/aarch64-linux-android.rs 2>&1 | tail -5 || true
 
-          # Compiladores Android
-          NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # Compilar SIN bindgen feature (usa los bindings que generamos)
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
           export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          cargo build --release --target aarch64-linux-android
 
-          # Compilar (sin --locked: el parche cambia Cargo.toml)
-          cargo ndk --platform 24 -t arm64-v8a build --release
-
-          BIN="target/aarch64-linux-android/release/llx"
-          test -f "$BIN"
-          cp "$BIN" ../llx
+          cp target/aarch64-linux-android/release/llx ../llx
           "$NDK_BIN/llvm-strip" ../llx || true
           file ../llx
           readelf -d ../llx | grep -E 'NEEDED|RUNPATH' || true
