@@ -31,12 +31,6 @@ jobs:
           fi
           NDK_DIR="$SDK/ndk/$(ls "$SDK/ndk" | sort -V | tail -n1)"
           NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          NDK_SYSROOT="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
-
-          # libclang-dev + bindgen CLI
-          sudo apt-get update -y >/dev/null 2>&1 || true
-          sudo apt-get install -y libclang-dev >/dev/null 2>&1 || true
-          cargo install bindgen-cli --locked >/dev/null 2>&1 || true
 
           # Clonar llx v0.15.0
           rm -rf llx-src
@@ -50,37 +44,23 @@ jobs:
           sed -i 's/TlsProvider::NativeTls/TlsProvider::Rustls/' packages/providers/kit/src/http.rs
           sed -i 's/RootCerts::PlatformVerifier/RootCerts::WebPki/' packages/providers/kit/src/http.rs
 
-          # Paso 1: cargo fetch para extraer TODOS los crates al registry (sin compilar)
+          # Paso 1: cargo fetch para extraer todos los crates al registry
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
           export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
           cargo fetch --target aarch64-linux-android
 
-          # Paso 2: generar bindings de rquickjs para Android en el cargo registry
+          # Paso 2: copiar bindings de aarch64-linux-gnu a aarch64-linux-android (ABI compatible)
           RQS_DIR=$(find /home/runner/.cargo/registry/src -name 'rquickjs-sys-0.15.0' -type d | head -1)
           echo "rquickjs-sys dir: $RQS_DIR"
           cd "$RQS_DIR"
           mkdir -p src/bindings
-          "$NDK_BIN/clang" -target aarch64-linux-android24 \
-            --sysroot="$NDK_SYSROOT" \
-            -E -x c -Iquickjs -Iquickjs/libc -D_GNU_SOURCE -DNDEBUG \
-            quickjs.bind.h > /tmp/quickjs_bindings.i 2>/dev/null || true
-          bindgen /tmp/quickjs_bindings.i \
-            --allowlist-type 'JS.*' \
-            --allowlist-function 'js.*|JS.*|__JS.*' \
-            --allowlist-var 'JS.*' \
-            --opaque-type 'FILE' \
-            --blocklist-type 'FILE' \
-            --blocklist-function 'JS_DumpMemoryUsage' \
-            --no-size_t-is-usize \
-            --use-core \
-            -o src/bindings/aarch64-linux-android.rs \
-            -- -target aarch64-linux-android24 --sysroot=$NDK_SYSROOT -x c -Iquickjs -Iquickjs/libc -D_GNU_SOURCE -DNDEBUG
-          echo "=== bindings generados ==="
+          cp src/bindings/aarch64-unknown-linux-gnu.rs src/bindings/aarch64-linux-android.rs
+          echo "=== bindings copiados ==="
           head -3 src/bindings/aarch64-linux-android.rs
           wc -l src/bindings/aarch64-linux-android.rs
 
-          # Paso 3: volver a llx-src y compilar final (ya tiene los bindings)
+          # Paso 3: volver a llx-src y compilar final
           cd "$LLX_DIR"
           cargo build --release --target aarch64-linux-android
 
