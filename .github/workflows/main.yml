@@ -66,7 +66,6 @@ jobs:
             -E -x c -Iquickjs -Iquickjs/libc -D_GNU_SOURCE -DNDEBUG \
             quickjs.bind.h > /tmp/quickjs_bindings.i 2>/dev/null || true
           bindgen /tmp/quickjs_bindings.i \
-            --clang-args="-target aarch64-linux-android24 --sysroot=$NDK_SYSROOT -x c -Iquickjs -Iquickjs/libc -D_GNU_SOURCE -DNDEBUG" \
             --allowlist-type 'JS.*' \
             --allowlist-function 'js.*|JS.*|__JS.*' \
             --allowlist-var 'JS.*' \
@@ -75,7 +74,8 @@ jobs:
             --blocklist-function 'JS_DumpMemoryUsage' \
             --size_t-is-usize false \
             --use-core \
-            -o src/bindings/aarch64-linux-android.rs
+            -o src/bindings/aarch64-linux-android.rs \
+            -- -target aarch64-linux-android24 --sysroot=$NDK_SYSROOT -x c -Iquickjs -Iquickjs/libc -D_GNU_SOURCE -DNDEBUG
           echo "=== bindings generados ==="
           head -3 src/bindings/aarch64-linux-android.rs
           wc -l src/bindings/aarch64-linux-android.rs
