@@ -42,6 +42,7 @@ jobs:
           rm -rf llx-src
           git clone --depth 1 --branch v0.15.0 https://github.com/localixai/localix-cli.git llx-src
           cd llx-src
+          LLX_DIR="$PWD"
           rm -f rust-toolchain.toml
 
           # Parche 1: ureq native-tls -> rustls (OpenSSL no compila para Android)
@@ -49,15 +50,20 @@ jobs:
           sed -i 's/TlsProvider::NativeTls/TlsProvider::Rustls/' packages/providers/kit/src/http.rs
           sed -i 's/RootCerts::PlatformVerifier/RootCerts::WebPki/' packages/providers/kit/src/http.rs
 
-          # Generar bindings de rquickjs para Android arm64 (bindgen CLI con clang del NDK)
-          RQS="target/aarch64-linux-android/release/deps"
+          # Descargar dependencias sin compilar
+          cargo fetch --target aarch64-linux-android
+
+          # Generar bindings de rquickjs para Android en el cargo registry
+          RQS_DIR=$(find /home/runner/.cargo/registry/src -maxdepth 1 -name 'rquickjs-sys-0.15.0' -type d | head -1)
+          echo "rquickjs-sys dir: $RQS_DIR"
+          cd "$RQS_DIR"
           mkdir -p src/bindings
           "$NDK_BIN/clang" -target aarch64-linux-android24 \
             --sysroot="$NDK_SYSROOT" \
-            -E -x c -Iquickjs -Iquickjs/libc -Ilibc -D_GNU_SOURCE -DNDEBUG \
+            -E -x c -Iquickjs -Iquickjs/libc -D_GNU_SOURCE -DNDEBUG \
             quickjs.bind.h > /tmp/quickjs_bindings.i 2>/dev/null || true
           bindgen /tmp/quickjs_bindings.i \
-            --clang-args="-target aarch64-linux-android24 --sysroot=$NDK_SYSROOT -x c -Iquickjs -Iquickjs/libc -Ilibc -D_GNU_SOURCE -DNDEBUG" \
+            --clang-args="-target aarch64-linux-android24 --sysroot=$NDK_SYSROOT -x c -Iquickjs -Iquickjs/libc -D_GNU_SOURCE -DNDEBUG" \
             --allowlist-type 'JS.*' \
             --allowlist-function 'js.*|JS.*|__JS.*' \
             --allowlist-var 'JS.*' \
@@ -67,8 +73,12 @@ jobs:
             --size_t-is-usize false \
             --use-core \
             -o src/bindings/aarch64-linux-android.rs 2>&1 | tail -5 || true
+          echo "=== bindings generados ==="
+          head -5 src/bindings/aarch64-linux-android.rs
+          wc -l src/bindings/aarch64-linux-android.rs
 
-          # Compilar SIN bindgen feature (usa los bindings que generamos)
+          # Volver a llx-src y compilar (sin feature bindgen, usa los bindings del registry)
+          cd "$LLX_DIR"
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
           export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
