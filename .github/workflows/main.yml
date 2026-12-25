@@ -50,13 +50,13 @@ jobs:
           sed -i 's/TlsProvider::NativeTls/TlsProvider::Rustls/' packages/providers/kit/src/http.rs
           sed -i 's/RootCerts::PlatformVerifier/RootCerts::WebPki/' packages/providers/kit/src/http.rs
 
-          # Paso 1: compilar para extraer dependencias al cargo registry (fallará en rquickjs-sys por falta de bindings, pero eso está bien)
+          # Paso 1: cargo fetch para extraer TODOS los crates al registry (sin compilar)
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
           export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
-          cargo build --release --target aarch64-linux-android 2>&1 | tail -3 || true
+          cargo fetch --target aarch64-linux-android
 
-          # Paso 2: encontrar rquickjs-sys en el cargo registry y generar bindings para Android
+          # Paso 2: generar bindings de rquickjs para Android en el cargo registry
           RQS_DIR=$(find /home/runner/.cargo/registry/src -name 'rquickjs-sys-0.15.0' -type d | head -1)
           echo "rquickjs-sys dir: $RQS_DIR"
           cd "$RQS_DIR"
@@ -75,12 +75,12 @@ jobs:
             --blocklist-function 'JS_DumpMemoryUsage' \
             --size_t-is-usize false \
             --use-core \
-            -o src/bindings/aarch64-linux-android.rs 2>&1 | tail -5 || true
+            -o src/bindings/aarch64-linux-android.rs
           echo "=== bindings generados ==="
           head -3 src/bindings/aarch64-linux-android.rs
           wc -l src/bindings/aarch64-linux-android.rs
 
-          # Paso 3: volver a llx y compilar final (ya tiene los bindings)
+          # Paso 3: volver a llx-src y compilar final (ya tiene los bindings)
           cd "$LLX_DIR"
           cargo build --release --target aarch64-linux-android
 
