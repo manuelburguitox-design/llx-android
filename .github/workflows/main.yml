@@ -72,7 +72,7 @@ jobs:
             --opaque-type 'FILE' \
             --blocklist-type 'FILE' \
             --blocklist-function 'JS_DumpMemoryUsage' \
-            --size_t-is-usize false \
+            --no-size_t-is-usize \
             --use-core \
             -o src/bindings/aarch64-linux-android.rs \
             -- -target aarch64-linux-android24 --sysroot=$NDK_SYSROOT -x c -Iquickjs -Iquickjs/libc -D_GNU_SOURCE -DNDEBUG
