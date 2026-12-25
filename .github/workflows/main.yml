@@ -44,6 +44,9 @@ jobs:
           sed -i 's/TlsProvider::NativeTls/TlsProvider::Rustls/' packages/providers/kit/src/http.rs
           sed -i 's/RootCerts::PlatformVerifier/RootCerts::WebPki/' packages/providers/kit/src/http.rs
 
+          # Parche 2: nix cfg linux -> linux|android (Android no es "linux" en cfg)
+          sed -i 's/#\[cfg(target_os = "linux")]/#\[cfg(any(target_os = "linux", target_os = "android"))]/g' packages/tools/src/shell/unix/inherit.rs packages/tools/src/shell/unix/sweep.rs
+
           # Paso 1: cargo fetch para extraer todos los crates al registry
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
           export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
