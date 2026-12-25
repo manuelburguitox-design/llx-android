@@ -48,9 +48,16 @@ jobs:
           # kit http.rs: proveedor TLS y certificados
           sed -i 's/TlsProvider::NativeTls/TlsProvider::Rustls/' packages/providers/kit/src/http.rs
           sed -i 's/RootCerts::PlatformVerifier/RootCerts::WebPki/' packages/providers/kit/src/http.rs
+          # rquickjs-sys no trae bindings para Android: activar bindgen (genera en build time)
+          sed -i 's/rquickjs = { version = "0.15", default-features = false, features = \["std"\] }/rquickjs = { version = "0.15", default-features = false, features = ["std", "bindgen"] }/' Cargo.toml
           echo "=== parches aplicados ==="
           grep -n 'ureq = ' Cargo.toml
+          grep -n 'rquickjs = ' Cargo.toml
           grep -n 'TlsProvider\|RootCerts' packages/providers/kit/src/http.rs
+
+          # libclang para bindgen (bindings de rquickjs-sys en Android)
+          sudo apt-get update -y >/dev/null 2>&1 || true
+          sudo apt-get install -y libclang-dev >/dev/null 2>&1 || true
 
           # Compiladores Android
           NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
