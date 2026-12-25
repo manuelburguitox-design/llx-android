@@ -17,18 +17,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Instalar Rust 1.97.1 + Android target
+          # Instalar Rust 1.97.1 + Android target (mismo shell)
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1 --profile minimal
           . "$HOME/.cargo/env"
           rustup default 1.97.1
           rustup target add aarch64-linux-android
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-          # Instalar zig + cargo-zigbuild
+          # Instalar zig (mismo shell)
           ZIG_VERSION=0.14.0
           curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-linux-x86_64-${ZIG_VERSION}.tar.xz"
           tar -xJf /tmp/zig.tar.xz -C /tmp
-          echo "/tmp/zig-linux-x86_64-${ZIG_VERSION}" >> "$GITHUB_PATH"
+          export PATH="/tmp/zig-linux-x86_64-${ZIG_VERSION}:$PATH"
+          zig version
 
           cargo install cargo-zigbuild --locked
 
@@ -38,7 +39,7 @@ jobs:
           cd llx-src
           rm -f rust-toolchain.toml
 
-          # Compilar para Android ARM64 con cargo-zigbuild (maneja openssl, NDK, etc. automáticamente)
+          # Compilar para Android ARM64 con cargo-zigbuild
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$(which zig) cc -target aarch64-linux-android24"
           cargo zigbuild --release --locked --target aarch64-linux-android
 
