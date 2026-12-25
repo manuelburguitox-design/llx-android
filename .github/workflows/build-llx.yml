@@ -13,7 +13,7 @@ jobs:
     name: Build llx (aarch64-linux-android)
     runs-on: ubuntu-latest
     steps:
-      - name: Build llx Android arm64 (single shell)
+      - name: Build llx Android arm64
         run: |
           set -euo pipefail
 
@@ -32,13 +32,15 @@ jobs:
             yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null
           fi
           NDK_DIR="$SDK/ndk/$(ls "$SDK/ndk" | sort -V | tail -n1)"
-          echo "Using NDK: $NDK_DIR"
           NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
           # Clonar llx v0.15.0
           rm -rf llx-src
           git clone --depth 1 --branch v0.15.0 https://github.com/localixai/localix-cli.git llx-src
           cd llx-src
+
+          # Eliminar rust-toolchain.toml para no entrar en conflicto con 1.97.1
+          rm -f rust-toolchain.toml
 
           # Forzar openssl-sys a compilar OpenSSL desde código fuente (vendored)
           cat >> Cargo.toml <<'EOF'
